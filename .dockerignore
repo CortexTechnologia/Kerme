@@ -1,0 +1,24 @@
+# Controle de versão e segredos locais
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Relatórios de auditoria e ferramentas locais
+.audits
+.agents
+docs
+*.pdf
+*.log
+
+# Dependências e builds locais (reinstalados/compilados nos stages do Dockerfile)
+node_modules
+frontend/node_modules
+frontend/dist
+
+# Testes e artefatos temporários
+tests
+vitest.config.mjs
+coverage
+tmp

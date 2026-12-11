@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build outputs
+frontend/dist/
+public/
+
+# Environment files
+.env
+.env.local
+.env.test
+.env.production
+
+# Logs & runtime
+logs/
+*.log
+npm-debug.log*
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Testing & coverage
+coverage/
+.audits/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

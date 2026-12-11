@@ -1,0 +1,335 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  EVENT_ADMIN
+  CASHIER
+  STALL_OPERATOR
+}
+
+enum EventStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum CardStatus {
+  ACTIVE
+  BLOCKED
+  DONATED
+}
+
+enum CashierSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum PaymentIntentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum OnlinePaymentMethod {
+  PIX
+  CREDIT_CARD
+}
+
+enum PaymentGateway {
+  WOOVI
+  ASAAS
+  MOCK
+}
+
+enum TransactionType {
+  CREDIT_PIX
+  CREDIT_ONLINE_CARD
+  CREDIT_CASH
+  CREDIT_POS_DEBIT
+  CREDIT_POS_CREDIT
+  DEBIT_SALE
+  CHARGE_REVERSAL
+  REFUND_CASH
+  TRANSFER_OUT
+  TRANSFER_IN
+  RESIDUAL_DONATION
+}
+
+enum LegalDocumentType {
+  INSTITUTION_TERMS
+  PARTICIPANT_RECHARGE_TERMS
+}
+
+model Organization {
+  id                             String    @id @default(uuid())
+  name                           String
+  document                       String
+  email                          String?
+  phone                          String?
+  address                        String?
+  addressNumber                  String?
+  province                       String?
+  postalCode                     String?
+  bankCode                       String?
+  bankAgency                     String?
+  bankAccount                    String?
+  bankAccountDigit               String?
+  bankAccountType                String?
+  wooviSubaccountId              String?
+  wooviPixKey                    String?
+  wooviPixKeyType                String?
+  asaasAccountId                 String?
+  asaasWalletId                  String?
+  asaasSubaccountApiKeyEncrypted String?
+  onboardingCompletedAt          DateTime?
+  mpUserId                       String?
+  mpAccessTokenEnc               String?
+  mpRefreshTokenEnc              String?
+  mpTokenExpiresAt               DateTime?
+  createdAt                      DateTime  @default(now())
+
+  users            User[]
+  events           Event[]
+  legalAcceptances LegalAcceptance[]
+
+  @@index([document])
+}
+
+model User {
+  id             String   @id @default(uuid())
+  organizationId String?
+  eventId        String?
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           Role
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization     Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event            Event?           @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  stallAssignments StallOperator[]
+  cashierSessions  CashierSession[]
+  transactions     Transaction[]     @relation("OperatorTransactions")
+  legalAcceptances LegalAcceptance[]
+
+  @@index([organizationId, role])
+  @@index([eventId, role])
+}
+
+model Event {
+  id                      String      @id @default(uuid())
+  organizationId          String
+  name                    String
+  slug                    String      @unique
+  status                  EventStatus @default(DRAFT)
+  onlineFeePercent        Int         @default(400)
+  physicalFeePercent      Int         @default(300)
+  allowRefunds            Boolean     @default(false)
+  minRechargeCents        Int         @default(500)
+  residualDonationMessage String      @default("Ao encerramento do evento, eventuais saldos residuais não reembolsados serão integralmente convertidos em doação para a instituição organizadora.")
+  closedAt                DateTime?
+  createdAt               DateTime    @default(now())
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  operators       User[]
+  stalls          Stall[]
+  cards           Card[]
+  cashierSessions CashierSession[]
+  paymentIntents   PaymentIntent[]
+  transactions     Transaction[]
+  legalAcceptances LegalAcceptance[]
+
+  @@index([organizationId, status])
+}
+
+model Stall {
+  id        String   @id @default(uuid())
+  eventId   String
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  event        Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  operators    StallOperator[]
+  products     Product[]
+  transactions Transaction[]
+
+  @@index([eventId, active])
+}
+
+model StallOperator {
+  userId    String
+  stallId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stall Stall @relation(fields: [stallId], references: [id], onDelete: Cascade)
+
+  @@id([userId, stallId])
+  @@index([stallId])
+}
+
+model Product {
+  id         String   @id @default(uuid())
+  stallId    String
+  name       String
+  priceCents Int
+  color      String?
+  icon       String?
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  stall Stall @relation(fields: [stallId], references: [id], onDelete: Cascade)
+
+  @@index([stallId, active, sortOrder])
+}
+
+model Card {
+  id           String     @id @default(uuid())
+  eventId      String
+  publicToken  String     @unique
+  shortCode    String
+  holderName   String?
+  balanceCents Int        @default(0)
+  status       CardStatus @default(ACTIVE)
+  batchCode    String?
+  createdAt    DateTime   @default(now())
+
+  event          Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  paymentIntents   PaymentIntent[]
+  transactions     Transaction[]
+  legalAcceptances LegalAcceptance[]
+
+  @@unique([eventId, shortCode])
+  @@index([eventId, status])
+  @@index([eventId, batchCode])
+}
+
+model CashierSession {
+  id                     String               @id @default(uuid())
+  eventId                String
+  operatorId             String
+  status                 CashierSessionStatus @default(OPEN)
+  openingFloatCents      Int
+  expectedCashCents      Int?
+  expectedPosDebitCents  Int?
+  expectedPosCreditCents Int?
+  countedCashCents       Int?
+  notes                  String?
+  openedAt               DateTime             @default(now())
+  closedAt               DateTime?
+
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  operator     User          @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+
+  @@index([eventId, status])
+  @@index([operatorId, status])
+}
+
+model PaymentIntent {
+  id                  String              @id @default(uuid())
+  eventId             String
+  cardId              String
+  paymentMethod       OnlinePaymentMethod @default(PIX)
+  gateway             PaymentGateway      @default(MOCK)
+  gatewayPaymentId    String?             @unique
+  mpPaymentId         String?             @unique
+  creditAmountCents   Int                 @default(0)
+  convenienceFeeCents Int                 @default(0)
+  chargedTotalCents   Int                 @default(0)
+  cortexFeeCents      Int                 @default(0)
+  organizerNetCents   Int                 @default(0)
+  amountCents         Int
+  applicationFeeCents Int
+  status              PaymentIntentStatus @default(PENDING)
+  qrCode              String?
+  qrCodeBase64        String?
+  idempotencyKey      String              @unique
+  expiresAt           DateTime?
+  paidAt              DateTime?
+  createdAt           DateTime            @default(now())
+
+  event            Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  card             Card              @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  transactions     Transaction[]
+  legalAcceptances LegalAcceptance[]
+
+  @@index([eventId, status])
+  @@index([cardId, createdAt])
+  @@index([gateway, status])
+}
+
+model Transaction {
+  id                     String          @id @default(uuid())
+  eventId                String
+  cardId                 String
+  type                   TransactionType
+  amountCents            Int
+  balanceAfterCents      Int
+  stallId                String?
+  operatorId             String?
+  cashierSessionId       String?
+  paymentIntentId        String?
+  referenceTransactionId String?
+  itemsJson              Json?
+  idempotencyKey         String          @unique
+  createdAt              DateTime        @default(now())
+
+  event                Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  card                 Card            @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  stall                Stall?          @relation(fields: [stallId], references: [id], onDelete: SetNull)
+  operator             User?           @relation("OperatorTransactions", fields: [operatorId], references: [id], onDelete: SetNull)
+  cashierSession       CashierSession? @relation(fields: [cashierSessionId], references: [id], onDelete: SetNull)
+  paymentIntent        PaymentIntent?  @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  referenceTransaction Transaction?    @relation("TransactionReference", fields: [referenceTransactionId], references: [id], onDelete: Restrict)
+  relatedTransactions  Transaction[]   @relation("TransactionReference")
+
+  @@index([eventId, createdAt])
+  @@index([eventId, type])
+  @@index([cardId, createdAt])
+  @@index([stallId, createdAt])
+  @@index([cashierSessionId])
+  @@index([paymentIntentId])
+  @@index([referenceTransactionId])
+}
+
+model LegalAcceptance {
+  id                 String            @id @default(uuid())
+  documentType       LegalDocumentType
+  documentVersion    String
+  documentHashSha256 String
+  organizationId     String?
+  userId             String?
+  eventId            String?
+  cardId             String?
+  paymentIntentId    String?
+  signerName         String?
+  signerDocument     String?
+  signerEmail        String?
+  ipAddress          String?
+  userAgent          String?
+  metadataJson       Json?
+  acceptedAt         DateTime          @default(now())
+
+  organization  Organization?  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  event         Event?         @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  card          Card?          @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, documentType, acceptedAt])
+  @@index([eventId, documentType, acceptedAt])
+  @@index([cardId, acceptedAt])
+  @@index([paymentIntentId])
+}

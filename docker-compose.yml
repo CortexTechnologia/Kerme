@@ -1,0 +1,80 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cortexkerme-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cortexkerme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina uma senha forte em POSTGRES_PASSWORD no arquivo .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cortexkerme}
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cortexkerme} -d ${POSTGRES_DB:-cortexkerme}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cortexkerme-app
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      TZ: America/Sao_Paulo
+      NODE_OPTIONS: "--max-old-space-size=256"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cortexkerme}:${POSTGRES_PASSWORD:?Defina uma senha forte em POSTGRES_PASSWORD no arquivo .env}@db:5432/${POSTGRES_DB:-cortexkerme}?schema=public
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3006}
+      BACKEND_PUBLIC_URL: ${BACKEND_PUBLIC_URL:-http://localhost:3006}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
+      SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Cortex Technologia Master}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-master@cortextechnologia.com.br}
+      SUPER_ADMIN_PASS: ${SUPER_ADMIN_PASS}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      GATEWAY_MOCK_MODE: ${GATEWAY_MOCK_MODE:-${MP_MOCK_MODE:-false}}
+      MP_MOCK_MODE: ${MP_MOCK_MODE:-false}
+      WOOVI_API_BASE_URL: ${WOOVI_API_BASE_URL:-https://api.woovi.com}
+      WOOVI_APP_ID: ${WOOVI_APP_ID:-}
+      WOOVI_CORTEX_PIX_KEY: ${WOOVI_CORTEX_PIX_KEY:-pix@cortextechnologia.com.br}
+      WOOVI_WEBHOOK_SECRET: ${WOOVI_WEBHOOK_SECRET:-}
+      WOOVI_PIX_FEE_BPS: ${WOOVI_PIX_FEE_BPS:-80}
+      WOOVI_PIX_MIN_FEE_CENTS: ${WOOVI_PIX_MIN_FEE_CENTS:-50}
+      WOOVI_PIX_MAX_FEE_CENTS: ${WOOVI_PIX_MAX_FEE_CENTS:-500}
+      ASAAS_API_BASE_URL: ${ASAAS_API_BASE_URL:-https://api.asaas.com}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:-}
+      ASAAS_CORTEX_WALLET_ID: ${ASAAS_CORTEX_WALLET_ID:-}
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:-}
+      ASAAS_CARD_FIXED_FEE_CENTS: ${ASAAS_CARD_FIXED_FEE_CENTS:-49}
+      ASAAS_CARD_PERCENT_BPS: ${ASAAS_CARD_PERCENT_BPS:-299}
+      MP_CLIENT_ID: ${MP_CLIENT_ID:-}
+      MP_CLIENT_SECRET: ${MP_CLIENT_SECRET:-}
+      MP_REDIRECT_URI: ${MP_REDIRECT_URI:-http://localhost:3006/api/mp/oauth/callback}
+      MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+      MP_API_BASE_URL: ${MP_API_BASE_URL:-https://api.mercadopago.com}
+      MP_AUTH_BASE_URL: ${MP_AUTH_BASE_URL:-https://auth.mercadopago.com.br}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3006}:3000"
+    command: ["sh", "-c", "npx prisma migrate deploy && exec node src/server.js"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  pgdata:
